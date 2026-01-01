@@ -1,0 +1,148 @@
+/**
+ * Page Login
+ * Gère l'authentification de l'utilisateur avec formulaire et gestion des erreurs
+ */
+
+import { Form, redirect, Link } from "react-router";
+import type { Route } from "./+types/login";
+import { commitSession, getSession } from "~/sessions.server";
+import { login, ApiException } from "~/services/api";
+
+// ============================================
+// Loader - Vérification de session existante
+// ============================================
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const session = await getSession(request.headers.get("Cookie"));
+
+  // Si déjà connecté, rediriger vers le dashboard
+  if (session.has("token")) return redirect("/dashboard");
+
+  // Récupérer les messages d'erreur flash (affichés une seule fois)
+  return { error: session.get("error") as string | undefined };
+}
+
+// ============================================
+// Action - Traitement du formulaire de connexion
+// ============================================
+
+export async function action({ request }: Route.ActionArgs) {
+  const session = await getSession(request.headers.get("Cookie"));
+  const form = await request.formData();
+
+  // Récupérer les identifiants du formulaire
+  const username = String(form.get("username") ?? "");
+  const password = String(form.get("password") ?? "");
+
+  // Validation des champs requis
+  if (!username || !password) {
+    session.flash("error", "Username/password requis");
+    return redirect("/", {
+      headers: { "Set-Cookie": await commitSession(session) },
+    });
+  }
+
+  try {
+    // Appel API backend pour authentification (/api/login)
+    // Le backend génère et retourne le JWT
+    const { token, userId } = await login({ username, password });
+
+    // Stocker le token JWT et userId dans la session (cookie)
+    session.set("token", token);
+    session.set("userId", userId);
+  } catch (error) {
+    // Gestion des erreurs d'authentification
+    const errorMessage = error instanceof ApiException 
+      ? error.message 
+      : "Erreur de connexion. Vérifiez que le backend est démarré.";
+    
+    // Stocker l'erreur pour affichage (flash = une seule fois)
+    session.flash("error", errorMessage);
+    return redirect("/", {
+      headers: { "Set-Cookie": await commitSession(session) },
+    });
+  }
+
+  // Connexion réussie : redirection vers le dashboard avec session active
+  return redirect("/dashboard", {
+    headers: { "Set-Cookie": await commitSession(session) },
+  });
+}
+
+// ============================================
+// Composant principal
+// ============================================
+
+export default function Login({ loaderData }: Route.ComponentProps) {
+  return (
+    <div className="min-h-screen flex flex-row">
+      {/* Partie gauche */}
+      <main className="w-1/2 flex flex-col px-16 py-8 relative">
+
+        {/* Logo en haut à gauche */}
+        <div className="flex items-center space-x-2 mb-8">
+          <img src="/icon-logo.png" alt="SportSee Icon" className="h-7" />
+          <img src="/logo.png" alt="SportSee Logo" className="h-8" />
+        </div>
+
+        {/* Formulaire centré verticalement et horizontalement */}
+        <div className="flex-1 flex items-center justify-center">
+          <div className="max-w-md w-full space-y-10 bg-white p-10 rounded-2xl pt-10 pb-20">
+
+            <h1 className="text-3xl font-semibold text-sportsee-blue">Transformez <br />vos stats en résultats</h1>
+
+            {loaderData.error ? (
+              <p className="border border-red-300 bg-red-50 text-red-600 p-3 rounded-xl">
+                {loaderData.error}
+              </p>
+            ) : null}
+
+            <Form method="post" className="space-y-4">
+              <h2 className="text-2xl font-semibold">Se connecter</h2>
+              <label className="block text-sportsee-black">
+                Identifiant
+                <input
+                  name="username"
+                  className="mt-1 block w-full border border-gray-300 rounded-xl p-3 focus:outline-none focus:ring-1 focus:ring-sportsee-blue"
+                />
+              </label>
+
+              <label className="block text-sportsee-black">
+                Mot de passe
+                <input
+                  type="password"
+                  name="password"
+                  className="mt-1 block w-full border border-gray-300 rounded-xl p-3 focus:outline-none focus:ring-1 focus:ring-sportsee-blue"
+                />
+              </label>
+
+              <button className="w-full bg-sportsee-blue text-white rounded-xl px-4 py-3 hover:opacity-90 transition">
+                Se connecter
+              </button>
+            </Form>
+            <Link to="#" className="">
+              Mot de passe oublié ?
+            </Link>
+          </div>
+        </div>
+      </main>
+
+      {/* Partie droite - Image avec bulle */}
+      <div className="w-1/2 relative overflow-hidden">
+        <img
+          src="/login.jpg"
+          alt="Background Login"
+          className="w-full h-full object-cover"
+        />
+
+        {/* Bulle de texte en bas à droite */}
+        <div className="absolute bottom-8 right-8 bg-white rounded-[50px] shadow-lg p-6 max-w-md text-center">
+          <p className="text-sportsee-blue">
+            Analysez vos performances en un clin d’œil,
+            suivez vos progrès et atteignez vos objectifs.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
